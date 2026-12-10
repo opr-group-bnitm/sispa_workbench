@@ -1,0 +1,15 @@
+# Template for a composition: which reads of which organisms go into an artificial run.
+# Copy it into this folder under the name the run should get (e.g. covid_in_cattle.csv) and run
+#   ./create_sispa_run.py data/input_compositions/covid_in_cattle.csv
+# to get output/fastqs/covid_in_cattle.fastq.gz and output/compositions/covid_in_cattle.csv.
+#
+# One row per organism. Lines starting with # are ignored.
+#   organism_id    an organism_id from data/organisms.tsv (made with ./add_from_ref.py)
+#   n_reads        a number of reads drawn at random - or "all"
+#   minimum_depth  instead of n_reads: just enough reads to cover the organism's reference
+#                  at least this deep wherever its reads reach - or "all" (leave n_reads empty)
+organism_id,n_reads,minimum_depth
+COVID,5000,
+DENV2,,20
+human,70000,
+LASV,all,
