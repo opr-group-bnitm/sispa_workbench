@@ -15,6 +15,10 @@ n_reads and/or minimum_depth (a row with both asks for the depth), or a list
 such as "COVID 5000, human all, LASV 20x", where 20x asks for a minimum depth
 of 20. data/input_compositions/template.csv is a template for the file.
 
+--background mixes a whole FASTQ in as it is, e.g. a run without its viral
+reads from remove_viral_reads.py; --background-reads takes only some of it.
+It has no reference, so it has no depths.
+
 Reads of the different organisms are interleaved in random order, as they
 would be in a real run. The result goes to output/fastqs/<name>.fastq.gz, and
 what it contains to output/compositions/<name>.csv: per organism, the number
@@ -30,6 +34,7 @@ Examples:
     ./create_sispa_run.py LASV 20x, human 50000 --seed 42
     ./create_sispa_run.py "COVID 5000, human all" --name covid_in_human
     ./create_sispa_run.py my_mix.csv
+    ./create_sispa_run.py LASV 20x --background output/background_fastqs/BOV-6760_no_viral.fastq.gz
 """
 
 from __future__ import annotations
@@ -46,7 +51,9 @@ from typing import Iterator, List, Optional, Sequence
 
 from workbench.alignments import AlignmentsError, alignments_path, read_alignments
 from workbench.coverage import DepthSelection, DepthSummary, depth_of_reads, select_for_depth
-from workbench.fastq import FastqError, Record, open_write, read_fastq, strip_fastq_suffix, write_record
+from workbench.fastq import (
+    FastqError, Record, fastq_stats, open_write, read_fastq, strip_fastq_suffix, write_record,
+)
 from workbench.organisms import Organism, RegistryError, load_organisms, unregistered_fastqs
 from workbench.paths import default_data_dir, default_output_dir
 
@@ -140,11 +147,30 @@ class Source:
     organism: Organism
     request: Request
     path: Path
-    alignments: Path
+    alignments: Optional[Path]  # None for a background FASTQ, which has no reference
     n_reads: int = 0  # set by plan()
     wanted: Optional[List[int]] = None  # positions of the reads to take, ascending; None for all
     depth: Optional[DepthSelection] = None  # for a minimum depth: how the reads were picked
     coverage: Optional[DepthSummary] = None  # depth of the reads taken
+
+
+def background_source(path: Path, amount: Optional[str]) -> Source:
+    """A whole sequencing run mixed in as it is, without a reference."""
+    if not path.is_file():
+        raise RunError(f"background FASTQ not found: {path}")
+    stats = fastq_stats(path)
+    if stats.n_reads == 0:
+        raise RunError(f"{path} holds no reads")
+    organism_id = strip_fastq_suffix(path.name)
+    request = Request(organism_id) if amount is None or amount.strip().lower() == "all" else \
+        Request(organism_id, n_reads=positive(amount) or None)
+    if request.n_reads is None and amount is not None and amount.strip().lower() != "all":
+        raise RunError(f"--background-reads must be a positive number or 'all', got {amount!r}")
+    if request.n_reads is not None and request.n_reads > stats.n_reads:
+        raise RunError(f"--background-reads {request.n_reads} requested but {path} holds only {stats.n_reads}")
+    organism = Organism(organism_id, str(path), round(stats.avg_read_length, 2), stats.max_read_length,
+                        stats.min_read_length, stats.n_reads, 0.0, 0, 0, "", "")
+    return Source(organism, request, path, None)
 
 
 def resolve(requests: List[Request], organisms: List[Organism], data_dir: Path) -> List[Source]:
@@ -186,6 +212,8 @@ def resolve(requests: List[Request], organisms: List[Organism], data_dir: Path) 
 
 
 def stale(source: Source) -> RunError:
+    if source.alignments is None:
+        return RunError(f"{source.path} changed while it was being read; run again")
     return RunError(f"{source.path} no longer holds the {source.organism.n_reads} reads organisms.tsv "
                     "lists for it; extract it again with add_from_ref.py --force")
 
@@ -194,6 +222,10 @@ def plan(sources: List[Source], rng: random.Random) -> None:
     """Decide which reads of each source go into the run, and how deep they cover its reference."""
     for source in sources:
         total = source.organism.n_reads
+        if source.alignments is None:  # a background run: no reference to measure against
+            source.n_reads = total if source.request.n_reads is None else source.request.n_reads
+            source.wanted = None if source.n_reads == total else sorted(rng.sample(range(total), source.n_reads))
+            continue
         alignments = read_alignments(source.alignments)
         if alignments.n_reads != total or (alignments.read and max(alignments.read) >= total):
             raise stale(source)
@@ -273,6 +305,10 @@ def main(argv=None) -> int:
     parser.add_argument("composition", nargs="+",
                         help="a CSV/TSV file with organism_id and n_reads and/or minimum_depth, "
                              "or a list like: COVID 5000, human all, LASV 20x")
+    parser.add_argument("--background", type=Path, metavar="FASTQ",
+                        help="a FASTQ (optionally .gz) mixed in as it is, e.g. a run without its viral reads")
+    parser.add_argument("--background-reads", metavar="N",
+                        help="how many reads to take from --background: a number or 'all' (default: all)")
     parser.add_argument("--name", help="run name (default: CSV file name, or built from the list)")
     parser.add_argument("--seed", type=int, help="random seed, for a reproducible run (default: random, printed)")
     parser.add_argument("--fastq-dir", type=Path, default=default_output_dir() / "fastqs",
@@ -302,6 +338,8 @@ def run(args) -> int:
     else:
         requests = parse_list(args.composition)
 
+    if args.background_reads and not args.background:
+        raise RunError("--background-reads needs --background")
     name = args.name or (table.stem if table else default_name(requests))
     if not name or "/" in name or name.startswith("."):
         raise RunError(f"invalid run name {name!r}")
@@ -312,6 +350,12 @@ def run(args) -> int:
             raise RunError(f"{path} already exists (use --force to overwrite, or pick another --name)")
 
     sources = resolve(requests, load_organisms(args.data_dir), args.data_dir)
+    if args.background:
+        background = background_source(args.background, args.background_reads)
+        if any(s.organism.organism_id == background.organism.organism_id for s in sources):
+            raise RunError(f"the background {args.background} and an organism are both called "
+                           f"{background.organism.organism_id!r}; rename the file")
+        sources.append(background)
     seed = args.seed if args.seed is not None else random.SystemRandom().randrange(2**32)
     rng = random.Random(seed)
     plan(sources, rng)
@@ -320,8 +364,9 @@ def run(args) -> int:
     print(f"[mix]  {name}: {total} reads, seed {seed}")
     for s in sources:
         c = s.coverage
+        depth = f"  depth {c.min_depth}-{c.max_depth}, mean {c.mean_depth:.2f}" if c else "  background"
         print(f"       {s.organism.organism_id:<24} {s.n_reads:>10} reads  {100 * s.n_reads / total:6.2f}%"
-              f"  depth {c.min_depth}-{c.max_depth}, mean {c.mean_depth:.2f}  from {s.organism.filename}")
+              f"{depth}  from {s.organism.filename}")
     for s in sources:
         if s.depth:
             print(depth_report(s))
@@ -335,8 +380,9 @@ def run(args) -> int:
         writer = csv.writer(fh, lineterminator="\n")
         writer.writerow(COMPOSITION_COLUMNS)
         for s in sources:
-            writer.writerow([s.organism.organism_id, s.n_reads,
-                             s.coverage.min_depth, s.coverage.max_depth, f"{s.coverage.mean_depth:.2f}"])
+            c = s.coverage
+            writer.writerow([s.organism.organism_id, s.n_reads] +
+                            ([c.min_depth, c.max_depth, f"{c.mean_depth:.2f}"] if c else ["", "", ""]))
     print(f"[done] {composition_path}")
     return 0
 

@@ -238,6 +238,17 @@ composition asks for either
   read there is taken. Depth is counted as in `organisms.tsv`, and the run
   reports how much of the reference reached the depth.
 
+`--background FASTQ` mixes a whole run in as it is, for example one without
+its viral reads from `remove_viral_reads.py`; `--background-reads N` takes only
+some of its reads instead of all of them:
+
+```bash
+./create_sispa_run.py LASV 20x --background output/background_fastqs/BOV-6760_no_viral.fastq.gz
+```
+
+A background has no reference, so it has no depths, and it is recorded in the
+composition under its file name with the depth columns empty.
+
 Reads from the different organisms are interleaved in random order, as in a
 real run.
 

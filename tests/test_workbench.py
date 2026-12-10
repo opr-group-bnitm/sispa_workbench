@@ -362,6 +362,60 @@ def test_mix_from_csv_uses_its_name(data_dir, tmp_path):
     )
 
 
+def test_mix_adds_all_background_reads_by_default(data_dir, tmp_path):
+    background = write_fastq(tmp_path / "bg.fastq.gz", [(f"bg_{i}", "AC" * 20) for i in range(10)])
+    assert run_mix(data_dir, tmp_path, "COVID 5", "--background", str(background), "--seed", "1") == 0
+    reads = names_in(tmp_path / "out" / "fastqs" / "COVID-5.fastq.gz")
+    assert sorted(r for r in reads if r.startswith("bg_")) == sorted(f"bg_{i}" for i in range(10))
+
+
+def test_mix_takes_the_requested_number_of_background_reads(data_dir, tmp_path):
+    background = write_fastq(tmp_path / "bg.fastq.gz", [(f"bg_{i}", "AC" * 20) for i in range(10)])
+    assert run_mix(data_dir, tmp_path, "COVID 5", "--background", str(background),
+                   "--background-reads", "4", "--seed", "1") == 0
+    reads = names_in(tmp_path / "out" / "fastqs" / "COVID-5.fastq.gz")
+    assert sum(r.startswith("bg_") for r in reads) == 4
+
+
+def test_mix_interleaves_the_background_with_the_organisms(data_dir, tmp_path):
+    background = write_fastq(tmp_path / "bg.fastq.gz", [(f"bg_{i}", "AC" * 20) for i in range(50)])
+    run_mix(data_dir, tmp_path, "COVID 50", "--background", str(background), "--seed", "7")
+    labels = [r.split("_")[0] for r in names_in(tmp_path / "out" / "fastqs" / "COVID-50.fastq.gz")]
+    assert sum(x != y for x, y in zip(labels, labels[1:])) > 20
+
+
+def test_mix_records_the_background_without_depths(data_dir, tmp_path):
+    background = write_fastq(tmp_path / "bg.fastq.gz", [(f"bg_{i}", "AC" * 20) for i in range(10)])
+    run_mix(data_dir, tmp_path, "COVID 5", "--background", str(background), "--seed", "1")
+    rows = list(csv.DictReader(open(tmp_path / "out" / "compositions" / "COVID-5.csv")))
+    assert rows[-1] == {"organism_id": "bg", "n_reads": "10", "min_depth": "", "max_depth": "", "mean_depth": ""}
+
+
+def test_mix_background_is_reproducible(data_dir, tmp_path):
+    background = write_fastq(tmp_path / "bg.fastq.gz", [(f"bg_{i}", "AC" * 20) for i in range(20)])
+    for name in ("a", "b"):
+        run_mix(data_dir, tmp_path, "COVID 10", "--background", str(background),
+                "--background-reads", "5", "--name", name, "--seed", "3")
+    fastqs = tmp_path / "out" / "fastqs"
+    assert names_in(fastqs / "a.fastq.gz") == names_in(fastqs / "b.fastq.gz")
+
+
+@pytest.mark.parametrize("args, message", [
+    (["--background", "missing.fastq.gz"], "background FASTQ not found"),
+    (["--background-reads", "5"], "--background-reads needs --background"),
+])
+def test_mix_background_errors(data_dir, tmp_path, capsys, args, message):
+    assert run_mix(data_dir, tmp_path, "COVID 5", *args) == 1
+    assert message in capsys.readouterr().err
+
+
+def test_mix_background_holding_too_few_reads(data_dir, tmp_path, capsys):
+    background = write_fastq(tmp_path / "bg.fastq.gz", [("bg_0", "ACGT")])
+    assert run_mix(data_dir, tmp_path, "COVID 5", "--background", str(background),
+                   "--background-reads", "9") == 1
+    assert "holds only 1" in capsys.readouterr().err
+
+
 def test_mix_is_reproducible_and_interleaved(data_dir, tmp_path):
     run_mix(data_dir, tmp_path, "COVID 50, human 50", "--name", "a", "--seed", "7")
     run_mix(data_dir, tmp_path, "COVID 50, human 50", "--name", "b", "--seed", "7")
