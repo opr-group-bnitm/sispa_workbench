@@ -17,7 +17,8 @@
 #
 # Each dataset's output is also written to output/logs/remove_viral/<dataset>.log.
 # vimop takes roughly an hour per dataset, so expect this to run for days over
-# a large table; it picks up where it left off.
+# a large table; it picks up where it left off. To leave it running:
+#   nohup ./remove_viral_reads_all.sh </dev/null > run.log 2>&1 &
 
 set -uo pipefail
 
@@ -82,7 +83,8 @@ for id in "${datasets[@]}"; do
   fi
 
   echo "[run]  $(date '+%F %T') $id"
-  if "${cmd[@]}" 2>&1 | tee "$LOG_DIR/$id.log"; then
+  # </dev/null: a background job that reads the terminal is stopped with SIGTTIN
+  if "${cmd[@]}" </dev/null 2>&1 | tee "$LOG_DIR/$id.log"; then
     echo "[ok]   $id -> $cleaned"
     done_ids+=("$id")
   else
