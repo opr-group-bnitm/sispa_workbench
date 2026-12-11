@@ -30,7 +30,7 @@ named <handle>_<accession>_<name>: the handle is vimop's label for a curated
 virus, with its segment if it has several (COVID_OX637002_BOV-6760,
 LASV_L_MG812631_BOV-6760), and else the first word of vimop's organism name
 (Paenibacillus_MZ092003_BOV-6760). The sample's consensus is kept as
-data/references/<organism>.consensus.fasta.
+data/references/<organism>.consensus.fasta and recorded in organisms.tsv.
 
 vimop's input, output, nextflow work folder and log go to
 output/vimop/<output name>/ (--vimop-dir) and are kept, for vimop's report and
@@ -428,7 +428,11 @@ def keep_viral(plan: List[ViralOrganism], viral_out: Path, viral_id: str, regist
         install_references(organism)
         print(f"[viral]   {organism.virus.name} -> organism {organism.organism_id}")
         argv = ["--data-dir", str(args.data_dir), "--category", "virus", str(organism.reference),
-                organism.organism_id, f"{organism.organism_id}.fastq.gz", viral_id] + (["--force"] if args.force else [])
+                organism.organism_id, f"{organism.organism_id}.fastq.gz", viral_id]
+        if organism.consensus.is_file():
+            argv += ["--consensus", str(organism.consensus)]
+        if args.force:
+            argv.append("--force")
         if add_from_ref.main(argv) != 0:
             raise RemoveError(f"add_from_ref.py could not extract {organism.organism_id}")
 

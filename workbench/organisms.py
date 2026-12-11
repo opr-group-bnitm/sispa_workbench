@@ -14,6 +14,8 @@ Columns:
                       depth range over all reference positions (see coverage.py)
     reference         the reference the reads were mapped to, relative to the
                       data directory when inside it
+    consensus         a consensus genome of this sample, if there is one: the
+                      better target for scoring assemblies of these reads
     source_dataset    the dataset(s) the reads were extracted from, ';'-separated
 """
 
@@ -32,8 +34,10 @@ from .paths import ORGANISMS_TSV, READ_CATEGORIES, reads_dir
 
 COLUMNS = [
     "organism_id", "filename", "avg_read_length", "max_read_length", "min_read_length", "n_reads",
-    "breadth_coverage", "min_depth", "max_depth", "reference", "source_dataset",
+    "breadth_coverage", "min_depth", "max_depth", "reference", "consensus", "source_dataset",
 ]
+# columns a table written by an older version may lack; they read as empty
+OPTIONAL_COLUMNS = {"consensus"}
 
 # ids are used unquoted in composition lists ("COVID 5000, human all") and in
 # run names, so keep them free of whitespace, commas and path separators
@@ -56,6 +60,7 @@ class Organism:
     min_depth: int
     max_depth: int
     reference: str
+    consensus: str
     source_dataset: str
 
     def path(self, data_dir: Path) -> Path:
@@ -77,7 +82,7 @@ def load_organisms(data_dir: Path) -> List[Organism]:
         return []
     with open(path, newline="") as fh:
         reader = csv.DictReader(fh, delimiter="\t")
-        missing = [c for c in COLUMNS if c not in (reader.fieldnames or [])]
+        missing = [c for c in COLUMNS if c not in (reader.fieldnames or []) and c not in OPTIONAL_COLUMNS]
         if missing:
             raise RegistryError(
                 f"{path} lacks the column(s) {', '.join(missing)}: it was written by an older "
@@ -95,6 +100,7 @@ def load_organisms(data_dir: Path) -> List[Organism]:
                 min_depth=int(row["min_depth"]),
                 max_depth=int(row["max_depth"]),
                 reference=row["reference"],
+                consensus=row.get("consensus") or "",
                 source_dataset=row["source_dataset"],
             )
             for row in reader

@@ -142,7 +142,8 @@ to `output/vimop_viral_fastqs/<name>_viral.fastq.gz`, which is added to
 from that file with `add_from_ref.py`. The reference is the genome vimop
 mapped to, copied to `data/references/<accession>.fasta`. A curated virus
 gives one organism per segment, from the reference vimop marks as best; the
-sample's consensus is kept as `data/references/<organism>.consensus.fasta`.
+sample's consensus is kept as `data/references/<organism>.consensus.fasta` and
+recorded in the organism's `consensus` column.
 Organisms are named `<handle>_<accession>_<name>`:
 
 | virus | organism id |
@@ -193,9 +194,9 @@ organism. For a large host genome, build the index once with
 The library is listed in `data/organisms.tsv` (example values):
 
 ```
-organism_id  filename                    avg_read_length  max_read_length  min_read_length  n_reads  breadth_coverage  min_depth  max_depth  reference                     source_dataset
-COVID        virus_reads/COVID.fastq.gz  512.33           2911             87               48211    99.87             0          1532       references/NC_045512.2.fasta  SARS2-BC
-cattle       host_reads/cattle.fastq.gz  1203.10          40122            52               1500000  0.42              0          311        references/ARS-UCD2.0.fna     BOV-6760;BOV-6763
+organism_id  filename                    avg_read_length  max_read_length  min_read_length  n_reads  breadth_coverage  min_depth  max_depth  reference                     consensus                        source_dataset
+COVID        virus_reads/COVID.fastq.gz  512.33           2911             87               48211    99.87             0          1532       references/NC_045512.2.fasta  references/COVID.consensus.fasta  SARS2-BC
+cattle       host_reads/cattle.fastq.gz  1203.10          40122            52               1500000  0.42              0          311        references/ARS-UCD2.0.fna                                      BOV-6760;BOV-6763
 ```
 
 - `breadth_coverage`: % of reference positions covered by at least one read.
@@ -205,7 +206,12 @@ cattle       host_reads/cattle.fastq.gz  1203.10          40122            52   
   100%. A reference with several sequences (segments) is taken as a whole; the
   per-sequence numbers are printed while `add_from_ref.py` runs. With a
   reference holding several strains, breadth is diluted accordingly.
-- `reference`: relative to `data/` (absolute if outside it).
+- `reference`: the genome the reads were mapped to, relative to `data/`
+  (absolute if outside it). Breadth and depth are measured against it.
+- `consensus`: a consensus genome of that sample, if one is known — the better
+  target for scoring assemblies of these reads. `--consensus FASTA` records it;
+  `remove_viral_reads.py --keep-viral` fills it in with vimop's consensus. Empty
+  otherwise.
 - `source_dataset`: the dataset(s) the reads came from, separated by `;`, as
   `<dataset_id>` or, when only part of a dataset was used,
   `<dataset_id>/<file or folder>` (e.g. `SARS2-BC/SRR15356294_1.fastq.gz`).

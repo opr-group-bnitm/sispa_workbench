@@ -53,7 +53,7 @@ def add_organism(data_dir, filename, reads, organism_id=None):
     s = fastq_stats(path)
     register(data_dir, Organism(
         organism_id or strip_fastq_suffix(path.name), filename, round(s.avg_read_length, 2),
-        s.max_read_length, s.min_read_length, s.n_reads, 100.0, 1, 3, "references/ref.fasta", "PUB",
+        s.max_read_length, s.min_read_length, s.n_reads, 100.0, 1, 3, "references/ref.fasta", "", "PUB",
     ), log=lambda _: None)
     return path
 
@@ -212,7 +212,7 @@ def test_registry_columns(data_dir):
     header = (data_dir / "organisms.tsv").read_text().splitlines()[0].split("\t")
     assert header == [
         "organism_id", "filename", "avg_read_length", "max_read_length", "min_read_length", "n_reads",
-        "breadth_coverage", "min_depth", "max_depth", "reference", "source_dataset",
+        "breadth_coverage", "min_depth", "max_depth", "reference", "consensus", "source_dataset",
     ] == COLUMNS
     covid = organisms(data_dir)["COVID"]
     assert (covid.n_reads, covid.min_read_length, covid.max_read_length) == (50, 4, 200)
@@ -232,6 +232,15 @@ def test_prune_missing(data_dir):
     removed = []
     assert {o.organism_id for o in prune_missing(data_dir, log=removed.append)} == {"LASV", "human"}
     assert "COVID" in removed[0] and "COVID" not in organisms(data_dir)
+
+
+def test_load_organisms_without_the_consensus_column(tmp_path):
+    (tmp_path / "organisms.tsv").write_text(
+        "organism_id\tfilename\tavg_read_length\tmax_read_length\tmin_read_length\tn_reads\t"
+        "breadth_coverage\tmin_depth\tmax_depth\treference\tsource_dataset\n"
+        "LASV\tvirus_reads/LASV.fq\t12.00\t12\t12\t20\t80.0\t0\t3\treferences/lasv.fasta\tRUN\n"
+    )
+    assert load_organisms(tmp_path)[0].consensus == ""
 
 
 def test_old_organisms_table_is_rejected(tmp_path):
@@ -575,6 +584,23 @@ def test_add_from_ref_extracts_mapped_reads(data_dir, raw, fake_minimap2):
             "4\tref\t0\t20", "4\tref\t60\t80", "#reads\t5",
         ]
     assert read_alignments(alignments_path(data_dir, denv.filename)).n_reads == 5
+
+
+def test_add_from_ref_records_the_consensus(data_dir, raw, fake_minimap2):
+    consensus = data_dir / "references" / "dengue.consensus.fasta"
+    consensus.write_text(">c\nACGT\n")
+    assert add(data_dir, "ref.fasta", "DENV2", "dengue", "PUB", "--consensus", str(consensus)) == 0
+    assert organisms(data_dir)["DENV2"].consensus == "references/dengue.consensus.fasta"
+
+
+def test_add_from_ref_without_a_consensus(data_dir, raw, fake_minimap2):
+    assert add(data_dir, "ref.fasta", "DENV2", "dengue", "PUB") == 0
+    assert organisms(data_dir)["DENV2"].consensus == ""
+
+
+def test_add_from_ref_missing_consensus(data_dir, raw, fake_minimap2, capsys):
+    assert add(data_dir, "ref.fasta", "DENV2", "dengue", "PUB", "--consensus", "nope.fasta") == 1
+    assert "consensus not found" in capsys.readouterr().err
 
 
 def test_add_from_ref_filters(data_dir, raw, fake_minimap2):
@@ -956,6 +982,7 @@ def test_remove_viral_reads_keeps_the_viral_reads_as_organisms(tmp_path, fake_mi
     assert (data_dir / "references" / "V1.fasta").read_bytes() == vimop_reference.read_bytes()
     assert (data_dir / "references" / "LASV_L_V1_RUN.consensus.fasta").read_text().startswith(
         ">LASV_L_V1_RUN_consensus method=medaka")
+    assert lasv.consensus == "references/LASV_L_V1_RUN.consensus.fasta"
     report = (tmp_path / "output" / "background_fastqs" / "RUN_no_viral.removed_reads.tsv").read_text()
     assert "\tLASV_L_V1_RUN\n" in report and "V4.1 lassa L, other strain\t70.00\t1\t\n" in report
 

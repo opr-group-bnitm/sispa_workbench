@@ -5,7 +5,8 @@ This is the only way to add an organism: every read of the datasets' FASTQs
 with a primary minimap2 alignment to REFERENCE is written, unchanged, to
 data/<category>_reads/FILENAME, and the file is registered in data/organisms.tsv
 under ORGANISM_ID with its read statistics, the breadth of coverage and the
-depth range on the reference, the reference, and the source dataset(s). Where
+depth range on the reference, the reference, the source dataset(s), and the
+consensus genome of --consensus if one is given. Where
 each read aligns is saved in data/alignments/<category>_reads/FILENAME.alignments.tsv.gz,
 which create_sispa_run.py uses for depths.
 
@@ -189,6 +190,9 @@ def main(argv=None) -> int:
     parser.add_argument("filename", help="output file name, e.g. COVID.fastq.gz (.fastq.gz is added if missing)")
     parser.add_argument("dataset", nargs="+",
                         help="where to extract the reads from: dataset ids, or FASTQ files / folders anywhere")
+    parser.add_argument("--consensus", type=Path, metavar="FASTA",
+                        help="a consensus genome of this sample, recorded in organisms.tsv "
+                             "as the target to score assemblies of these reads against")
     parser.add_argument("--category", choices=READ_CATEGORIES, default="virus",
                         help="folder the reads go to: data/<category>_reads/ (default: %(default)s)")
     parser.add_argument("--preset", default="map-ont",
@@ -228,6 +232,8 @@ def run(args) -> int:
     if not 0.0 <= args.min_aligned_fraction <= 1.0:
         raise AddError("--min-aligned-fraction must be between 0 and 1")
     reference = resolve_reference(args.reference, data_dir)
+    if args.consensus and not args.consensus.is_file():
+        raise AddError(f"consensus not found: {args.consensus}")
 
     filename = args.filename if is_fastq(args.filename) else f"{args.filename}.fastq.gz"
     out_dir = reads_dir(data_dir, args.category)
@@ -307,6 +313,7 @@ def run(args) -> int:
         min_depth=total.min_depth,
         max_depth=total.max_depth,
         reference=data_relative(reference, data_dir),
+        consensus=data_relative(args.consensus, data_dir) if args.consensus else "",
         source_dataset=";".join(source.label for source in sources),
     ))
     for name in unregistered_fastqs(data_dir, load_organisms(data_dir)):

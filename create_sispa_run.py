@@ -169,7 +169,7 @@ def background_source(path: Path, amount: Optional[str]) -> Source:
     if request.n_reads is not None and request.n_reads > stats.n_reads:
         raise RunError(f"--background-reads {request.n_reads} requested but {path} holds only {stats.n_reads}")
     organism = Organism(organism_id, str(path), round(stats.avg_read_length, 2), stats.max_read_length,
-                        stats.min_read_length, stats.n_reads, 0.0, 0, 0, "", "")
+                        stats.min_read_length, stats.n_reads, 0.0, 0, 0, "", "", "")
     return Source(organism, request, path, None)
 
 
